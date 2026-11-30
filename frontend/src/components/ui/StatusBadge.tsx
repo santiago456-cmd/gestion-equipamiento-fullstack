@@ -7,6 +7,7 @@ import styles from './StatusBadge.module.css';
 export type SolicitudStatus =
   | 'pendiente'
   | 'aprobada'
+  | 'en_prestamo'
   | 'rechazada'
   | 'cancelada'
   | 'devuelta'
@@ -21,6 +22,7 @@ interface StatusConfigEntry {
 const STATUS_CONFIG: Record<SolicitudStatus, StatusConfigEntry> = {
   pendiente: { label: 'Pendiente', icon: 'pending', className: styles.pendiente },
   aprobada: { label: 'Aprobada', icon: 'check_circle', className: styles.aprobado },
+  en_prestamo: { label: "En préstamo", icon: "inventory", className: styles.prestamo},
   rechazada: { label: 'Rechazada', icon: 'cancel', className: styles.rechazado },
   cancelada: { label: 'Cancelada', icon: 'block', className: styles.rechazado },
   devuelta: { label: 'Devuelta', icon: 'replay', className: styles.devuelto },

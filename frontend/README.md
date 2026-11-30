@@ -1,106 +1,221 @@
-# EquiManage Pro — Frontend
+# Frontend — EquiManage Pro
 
-Frontend refactorizado para conectar con el backend documentado en `tp.md`.
+Aplicación web para gestionar solicitudes de préstamo de equipos. Está construida con React, TypeScript y Vite, y se comunica con la API REST del backend.
 
-## Stack
+## Tecnologías
 
-- **React 18** + **Vite**
-- **React Router v6** (`react-router-dom`) — rutas protegidas/públicas, navegación
-- **React Hook Form** + **Zod** (`@hookform/resolvers/zod`) — validación de formularios
-- **Axios** — cliente HTTP con interceptor de JWT y normalización de errores
+- Node.js 24
+- pnpm 12.23.0
+- React 19 y TypeScript
+- Vite
+- React Router
+- Axios
+- React Hook Form y Zod
+- Vitest y Testing Library
+- Playwright para pruebas E2E
+- Storybook para componentes
 
-## Instalación
+## Requisitos
+
+- Node.js 24 y Corepack
+- pnpm 12.23.0
+- Backend disponible en `http://localhost:3000` para probar la aplicación completa
+
+Verificá la versión de pnpm:
 
 ```bash
-npm install
-cp .env.example .env
-# Editar .env y apuntar VITE_API_URL al backend (ej. http://localhost:3000/api)
-npm run dev
+corepack pnpm --version
 ```
+
+## Configuración local
+
+Desde la raíz del repositorio, copiá la plantilla solo si `frontend/.env` todavía no existe:
+
+```bash
+cp -n frontend/.env.example frontend/.env
+```
+
+La configuración habitual es:
+
+```env
+VITE_API_URL=http://localhost:3000/api
+FRONTEND_PORT=5173
+```
+
+- `VITE_API_URL` es la URL de la API que usa el navegador.
+- `FRONTEND_PORT` es el puerto publicado por Docker Compose; no cambia el puerto de Vite cuando lo iniciás directamente.
+- Las variables `VITE_*` se incorporan al bundle del frontend. No pongas secretos, contraseñas, tokens privados ni credenciales de base de datos en ellas.
+
+El backend debe permitir el origen del frontend en `CORS_ORIGIN`, normalmente `http://localhost:5173`.
+
+## Desarrollo local
+
+Desde `frontend/`:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run dev
+```
+
+Abrí `http://localhost:5173`.
+
+Para compilar y revisar los tipos:
+
+```bash
+pnpm run build
+pnpm run type-check
+```
+
+Para servir localmente el build de producción:
+
+```bash
+pnpm run preview
+```
+
+## Conexión y sesión
+
+El cliente HTTP usa `VITE_API_URL` como URL base y envía credenciales con las solicitudes. El backend establece la sesión mediante una cookie `HttpOnly`; el frontend no necesita almacenar el JWT ni puede leer esa cookie desde JavaScript.
+
+Si las solicitudes al backend fallan por CORS, verificá que:
+
+1. El backend esté disponible en la URL indicada por `VITE_API_URL`.
+2. `CORS_ORIGIN` del backend coincida con el origen del frontend.
+3. El navegador esté usando el origen esperado, incluyendo protocolo, host y puerto.
+
+## Funcionalidades y rutas
+
+| Ruta | Funcionalidad | Acceso |
+| --- | --- | --- |
+| `/login` | Inicio de sesión | Pública |
+| `/registro` | Registro | Pública |
+| `/confirmar/:token` | Confirmación de cuenta | Pública |
+| `/confirmar-cambio-email/:token` | Confirmación de cambio de correo | Pública |
+| `/recuperar-contrasena` | Solicitud de recuperación | Pública |
+| `/restablecer-contrasena` | Restablecimiento de contraseña | Pública |
+| `/solicitudes` | Listado y filtros de solicitudes | Requiere sesión |
+| `/solicitudes/nueva` | Crear solicitud | Requiere sesión |
+| `/solicitudes/:id` | Ver detalle e historial | Requiere sesión |
+| `/solicitudes/:id/editar` | Editar solicitud | Requiere sesión |
+| `/perfil` | Ver y editar perfil | Requiere sesión |
+| `/resumen` | Resumen administrativo | Rol `admin` |
+
+La interfaz adapta las acciones disponibles al rol y al estado de cada solicitud. El backend sigue siendo responsable de validar cada operación y autorización.
+
+## Pruebas
+
+### Pruebas unitarias y de componentes
+
+```bash
+pnpm test
+```
+
+Modo interactivo:
+
+```bash
+pnpm run test:watch
+```
+
+Interfaz de Vitest:
+
+```bash
+pnpm run test:ui
+```
+
+Cobertura:
+
+```bash
+pnpm run test:coverage
+```
+
+### Pruebas E2E
+
+Instalá Chromium de Playwright:
+
+```bash
+pnpm exec playwright install chromium
+```
+
+Ejecutá las pruebas:
+
+```bash
+pnpm run test:e2e
+```
+
+Para abrir el modo interactivo:
+
+```bash
+pnpm run test:e2e:ui
+```
+
+Para consultar el último reporte:
+
+```bash
+pnpm run test:e2e:report
+```
+
+Las pruebas E2E actuales usan mocks para las respuestas de API. Verifican recorridos del frontend, pero no sustituyen pruebas de integración con el backend real.
+
+## Storybook
+
+Iniciá Storybook:
+
+```bash
+pnpm run storybook
+```
+
+Generá su build estático:
+
+```bash
+pnpm run build-storybook
+```
+
+## Docker Compose
+
+La configuración completa se ejecuta desde la raíz del repositorio, donde Compose lee el `.env` raíz:
+
+```bash
+docker compose up --build
+```
+
+El contenedor frontend sirve el build mediante Nginx en el puerto `80` del contenedor. `FRONTEND_PORT` determina el puerto publicado en tu computadora; por defecto, `5173`.
+
+`VITE_API_URL` se incorpora al bundle durante el build. Si cambiás esa variable, reconstruí el servicio:
+
+```bash
+docker compose build frontend
+docker compose up -d frontend
+```
+
+Para detener los servicios:
+
+```bash
+docker compose down
+```
+
+## Integración continua
+
+El workflow del frontend instala dependencias con `pnpm install --frozen-lockfile` y ejecuta build, pruebas con cobertura y pruebas E2E con Playwright.
+
+Mantené sincronizadas la versión de pnpm fijada en `package.json`, los workflows y el lockfile cuando actualices el package manager.
 
 ## Estructura
 
-```
+```text
 src/
-  api/              # Llamadas HTTP (axiosClient, authApi, equipoApi, solicitudApi)
-  context/          # AuthContext (JWT, usuario, login/logout/register)
-  routes/           # ProtectedRoute, PublicOnlyRoute
-  schemas/          # Esquemas Zod para cada formulario
-  components/
-    layout/         # AppShell, Sidebar, TopBar
-    ui/             # Button, Card, FormField, Avatar, StatusBadge, Pagination
-    solicitudes/    # Componentes de dominio: filtros, tabla, info, historial, acciones por rol
-    pages/          # Páginas (orquestan los componentes de arriba)
-  styles/           # tokens.css, global.css
+  api/          Clientes HTTP y funciones por recurso
+  components/   Layout, páginas y componentes reutilizables
+  context/      Estado de sesión
+  routes/       Protección y redirección de rutas
+  schemas/      Esquemas de validación
+  styles/       Estilos globales y tokens
+  test/         Configuración, utilidades y mocks de pruebas
+  types/        Tipos compartidos del frontend
+e2e/             Pruebas Playwright
 ```
 
-## Cumplimiento de `consignas.txt`
+## Seguridad
 
-- **Login y registro**: `LoginPage`, `RegisterPage` (`/login`, `/registro`), validados con Zod.
-- **Listado con filtros**: `SolicitudesListPage` + `SolicitudFilters` (estado, categoría, equipoId, rango de fechas) + `SolicitudTable` (paginación server-side vía `GET /api/solicitudes`).
-- **Detalle en `/solicitudes/:id`**: `SolicitudDetailPage`, compone `SolicitudInfoCard` + `SolicitudHistorial` + `SolicitudAcciones`.
-- **Alta/edición transaccional**: `NuevaSolicitudPage` (selección de equipo, período, motivo, `POST /api/solicitudes`) y `EditarSolicitudPage` (`PUT /api/solicitudes/:id`).
-- **Acciones por rol**: `SolicitudAcciones` muestra Editar/Cancelar (dueño), Aprobar/Rechazar (admin, estado pendiente), Registrar Devolución (admin o dueño, estado aprobada).
-- **Panel resumen**: `AdminResumenPage` (`/resumen`, `GET /api/solicitudes/dashboard/resumen`), restringido a `admin` (consistente con el backend, que también restringe este endpoint a `admin`).
-- **Historial visible en el detalle**: `SolicitudHistorial` (`GET /api/solicitudes/:id/historial`).
-- **Ruta comodín 404**: `NotFoundPage`, registrada como `path="*"` en `App.jsx`.
-- **Capa de servicio con axios**: instancia única con `baseURL` (`axiosClient.js`), filtros vía `params`, body en POST/PUT/PATCH, header `Authorization: Bearer <token>` inyectado por interceptor, manejo de 401 limpiando sesión y normalización de errores del backend (`{ ok: false, error }`) a mensajes legibles.
-- **Componentes separados**: tabla (`SolicitudTable`), filtros (`SolicitudFilters`), formulario (`NuevaSolicitudPage`/`EditarSolicitudPage`), detalle (`SolicitudInfoCard`), acciones por rol (`SolicitudAcciones`), resumen administrativo (`AdminResumenPage`).
-- **Estados de carga/vacío/error/éxito**: implementados explícitamente en `SolicitudTable`, páginas de detalle/edición y formularios.
-- **Contexto de sesión**: `AuthContext` (usuario, token, rol) persistido en `localStorage`.
-- **Rutas protegidas en frontend**: `ProtectedRoute` / `PublicOnlyRoute` / `roles`; el backend es la fuente de verdad final (cada endpoint vuelve a validar `authMiddleware` + `checkRole`).
-- **Validaciones repetidas**: esquemas Zod en frontend (UX) — el backend revalida todo como fuente de verdad.
-- **Servicios axios separados por recurso**: `authApi`, `equipoApi`, `solicitudApi`, sin `fetch`/`axios` sueltos en componentes.
-
-## Autenticación
-
-- `POST /api/auth/register` → `RegisterPage`
-- `POST /api/auth/login` → `LoginPage`, guarda `token` y `usuario` en `localStorage`
-- El token se adjunta automáticamente vía `Authorization: Bearer <token>` en cada request
-- `ProtectedRoute` redirige a `/login` si no hay sesión
-- `ProtectedRoute roles={['admin']}` restringe `/resumen` solo a administradores
-- `PublicOnlyRoute` redirige a `/solicitudes` si ya hay sesión activa (en `/login` y `/registro`)
-
-## Rutas
-
-| Ruta                       | Página                  | Acceso          |
-|---------------------------|-------------------------|-----------------|
-| `/login`                  | LoginPage               | público         |
-| `/registro`               | RegisterPage            | público         |
-| `/solicitudes`            | SolicitudesListPage     | autenticado     |
-| `/solicitudes/nueva`      | NuevaSolicitudPage      | autenticado     |
-| `/solicitudes/:id`        | SolicitudDetailPage     | autenticado     |
-| `/solicitudes/:id/editar` | EditarSolicitudPage     | autenticado     |
-| `/resumen`                | AdminResumenPage        | admin           |
-
-## Endpoints del backend utilizados
-
-- `GET /api/equipos?categoria=`
-- `GET /api/solicitudes?estado=&equipoId=&categoria=&desde=&hasta=&page=&limit=`
-- `GET /api/solicitudes/:id`
-- `POST /api/solicitudes`
-- `PUT /api/solicitudes/:id`
-- `PATCH /api/solicitudes/:id/aprobar`
-- `PATCH /api/solicitudes/:id/rechazar`
-- `PATCH /api/solicitudes/:id/cancelar`
-- `PATCH /api/solicitudes/:id/devolver`
-- `GET /api/solicitudes/:id/historial`
-- `GET /api/solicitudes/dashboard/resumen`
-
-## Notas de refactor respecto al frontend original
-
-- Se eliminó toda navegación simulada por estado (`useState` de "página actual") y se
-  reemplazó por `react-router-dom` con rutas reales.
-- Todos los formularios (`LoginPage`, `RegisterPage`, `NuevaSolicitudPage`,
-  `EditarSolicitudPage`, modal de rechazo) usan `react-hook-form` + `zod` para
-  validación declarativa y manejo de errores.
-- `StatusBadge` se remapeó a los estados reales del modelo `Solicitud` del backend:
-  `pendiente | aprobada | rechazada | cancelada | devuelta`, más un estado visual
-  calculado `vencido` para solicitudes aprobadas cuya `fechaDevolucion` ya pasó.
-- `FormField` se convirtió en `forwardRef` para soportar el spread de
-  `register()` de react-hook-form.
-- Las acciones de aprobar/rechazar/cancelar/devolver y la edición se habilitan
-  según el rol del usuario (`admin`/dueño de la solicitud) y el `estado` actual,
-  replicando las reglas de negocio del backend.
-- Se añadió `AuthContext` con persistencia en `localStorage` y un interceptor de
-  Axios que adjunta el JWT y limpia la sesión ante un `401`.
+- No incluyas secretos en variables `VITE_*`; forman parte del código que recibe el navegador.
+- No confíes en las restricciones visuales de rutas para proteger datos. La API debe verificar sesión y permisos.
+- No guardes tokens privados ni credenciales de base de datos en el almacenamiento del navegador.
+- Usá HTTPS y una configuración de cookies adecuada al dominio en despliegues reales.

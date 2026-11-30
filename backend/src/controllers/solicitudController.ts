@@ -1,11 +1,18 @@
 import { Request, Response, NextFunction } from "express";
 import { solicitudService } from "../services/solicitudService.js";
 import type {
-  IdParam, ListarSolicitudesQuery, CrearSolicitudInput, EditarSolicitudInput,
+  IdParam,
+  ListarSolicitudesQuery,
+  CrearSolicitudInput,
+  EditarSolicitudInput,
 } from "../schemas/solicitudSchemas.js";
 
 class SolicitudController {
-  async listarPaginado(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async listarPaginado(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const query = req.validated!.query as ListarSolicitudesQuery;
       const resultado = await solicitudService.obtenerTodas(query);
@@ -22,25 +29,40 @@ class SolicitudController {
     }
   }
 
-  async obtenerDetalle(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async obtenerDetalle(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const { id } = req.validated!.params as IdParam;
       const solicitud = await solicitudService.obtenerPorId(id);
+
       if (!solicitud) {
-        res.status(404).json({ ok: false, message: "Solicitud no encontrada" });
+        res.status(404).json({
+          ok: false,
+          message: "Solicitud no encontrada.",
+        });
         return;
       }
+
       res.status(200).json({ ok: true, data: solicitud });
     } catch (error) {
       next(error);
     }
   }
 
-  async crearSolicitud(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async crearSolicitud(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
-      const usuarioId = req.user!.id;
       const body = req.validated!.body as CrearSolicitudInput;
-      const nuevaSolicitud = await solicitudService.crear(body, usuarioId);
+      const nuevaSolicitud = await solicitudService.crear(
+        body,
+        req.user!.id,
+      );
 
       res.status(201).json({
         ok: true,
@@ -52,17 +74,23 @@ class SolicitudController {
     }
   }
 
-  async editarSolicitud(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async editarSolicitud(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const { id } = req.validated!.params as IdParam;
       const body = req.validated!.body as EditarSolicitudInput;
-      const usuarioId = req.user!.id;
-
-      const solicitudEditada = await solicitudService.editar(id, body, usuarioId);
+      const solicitudEditada = await solicitudService.editar(
+        id,
+        body,
+        req.user!.id,
+      );
 
       res.status(200).json({
         ok: true,
-        message: "Solicitud actualizada de manera correcta.",
+        message: "Solicitud actualizada correctamente.",
         data: solicitudEditada,
       });
     } catch (error) {
@@ -70,17 +98,23 @@ class SolicitudController {
     }
   }
 
-  async aprobarSolicitud(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async aprobarSolicitud(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const { id } = req.validated!.params as IdParam;
-      const operadorId = req.user!.id;
-      const operadorRol = req.user!.rol;
-
-      const solicitudAprobada = await solicitudService.aprobar(id, operadorId, operadorRol);
+      const solicitudAprobada = await solicitudService.aprobar(
+        id,
+        req.user!.id,
+        req.user!.rol,
+      );
 
       res.status(200).json({
         ok: true,
-        message: "La solicitud fue aprobada. El equipo asignado pasó a estado PRESTADO.",
+        message:
+          "La solicitud fue aprobada. Las fechas quedaron reservadas; el estado físico cambiará al registrar la entrega.",
         data: solicitudAprobada,
       });
     } catch (error) {
@@ -88,15 +122,43 @@ class SolicitudController {
     }
   }
 
-  async rechazarSolicitud(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async iniciarPrestamo(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const { id } = req.validated!.params as IdParam;
-      const operadorId = req.user!.id;
-      const solicitudRechazada = await solicitudService.rechazar(id, operadorId);
+      const solicitud = await solicitudService.iniciarPrestamo(
+        id,
+        req.user!.id,
+      );
 
       res.status(200).json({
         ok: true,
-        message: "La solicitud fue rechazada formalmente.",
+        message: "Entrega registrada. El equipo pasó a estado prestado.",
+        data: solicitud,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async rechazarSolicitud(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const { id } = req.validated!.params as IdParam;
+      const solicitudRechazada = await solicitudService.rechazar(
+        id,
+        req.user!.id,
+      );
+
+      res.status(200).json({
+        ok: true,
+        message: "La solicitud fue rechazada.",
         data: solicitudRechazada,
       });
     } catch (error) {
@@ -104,15 +166,21 @@ class SolicitudController {
     }
   }
 
-  async cancelarSolicitud(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async cancelarSolicitud(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const { id } = req.validated!.params as IdParam;
-      const operadorId = req.user!.id;
-      const solicitudCancelada = await solicitudService.cancelar(id, operadorId);
+      const solicitudCancelada = await solicitudService.cancelar(
+        id,
+        req.user!.id,
+      );
 
       res.status(200).json({
         ok: true,
-        message: "Solicitud cancelada correctamente por el usuario.",
+        message: "Solicitud cancelada correctamente.",
         data: solicitudCancelada,
       });
     } catch (error) {
@@ -120,20 +188,22 @@ class SolicitudController {
     }
   }
 
-  async procesarDevolucion(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async procesarDevolucion(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const { id } = req.validated!.params as IdParam;
-      const operadorId = req.user!.id;
-      const solicitudDevuelta = await solicitudService.devolver(id, operadorId);
-
-      if (!solicitudDevuelta) {
-        res.status(404).json({ ok: false, message: "Solicitud no encontrada" });
-        return;
-      }
+      const solicitudDevuelta = await solicitudService.devolver(
+        id,
+        req.user!.id,
+        req.user!.rol,
+      );
 
       res.status(200).json({
         ok: true,
-        message: "Devolución asentada de forma exitosa. El equipo vuelve a estar DISPONIBLE.",
+        message: "Devolución registrada.",
         data: solicitudDevuelta,
       });
     } catch (error) {
@@ -141,7 +211,11 @@ class SolicitudController {
     }
   }
 
-  async obtenerResumenDashboard(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async obtenerResumenDashboard(
+    _req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const resumen = await solicitudService.obtenerResumenDashboard();
       res.status(200).json({ ok: true, data: resumen });
@@ -150,7 +224,11 @@ class SolicitudController {
     }
   }
 
-  async obtenerHistorial(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async obtenerHistorial(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
     try {
       const { id } = req.validated!.params as IdParam;
       const historial = await solicitudService.obtenerHistorial(id);

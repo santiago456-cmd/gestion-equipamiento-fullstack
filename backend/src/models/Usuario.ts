@@ -16,6 +16,7 @@ export class Usuario extends Model<
   declare rol: CreationOptional<RolUsuario>;
   declare activo: CreationOptional<boolean>;
   declare emailVerificado: CreationOptional<boolean>;
+  declare sessionVersion: CreationOptional<number>;
 }
 
 Usuario.init(
@@ -67,7 +68,12 @@ Usuario.init(
         type: DataTypes.BOOLEAN,
         allowNull: false,
         defaultValue: false,
-      }
+      },
+      sessionVersion: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 0,
+    },
   },
   {
     sequelize,

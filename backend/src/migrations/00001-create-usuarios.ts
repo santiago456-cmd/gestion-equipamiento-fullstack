@@ -40,5 +40,5 @@ export const up: Migration = async ({ context: queryInterface }) => {
 };
 
 export const down: Migration = async ({ context: queryInterface }) => {
-  await queryInterface.dropTable('USUARIOS');
+  await queryInterface.dropTable('USUARIOS', {});
 };

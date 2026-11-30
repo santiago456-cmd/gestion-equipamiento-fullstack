@@ -31,6 +31,12 @@
     border-color: #a7f3d0;
 }
 
+.prestamo {
+  background-color: var(--color-info-bg);
+  color: var(--color-info-text);
+  border-color: #bae6fd;
+}
+
 .rechazado {
     background-color: var(--color-error-container);
     color: var(--color-on-error-container);
