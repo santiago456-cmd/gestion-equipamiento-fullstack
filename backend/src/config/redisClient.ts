@@ -1,6 +1,7 @@
 import { Redis } from 'ioredis'
 import { env } from './env.js'
 import { logger } from './logger.js'
+import { AppError } from '../errors/AppError.js'
 
 export const redisClient = new Redis({
     host: env.redis.host,
@@ -17,6 +18,11 @@ redisClient.on('error', (err) => {
 // blacklist de jwt 
 const BLACKLIST_PREFIX = "blacklist:jti:"
 
+function sessionStoreUnavailable(error: unknown): AppError {
+  logger.error({ err: error }, "Redis no está disponible para gestionar sesiones");
+  return new AppError("El servicio de sesiones no está disponible temporalmente.", 503);
+}
+
 export async function blacklistToken(jti: string, expiresAt:number): Promise<void> {
     const ttlSeconds = expiresAt - Math.floor(Date.now() / 1000)
     if (ttlSeconds <= 0) return
@@ -24,7 +30,7 @@ export async function blacklistToken(jti: string, expiresAt:number): Promise<voi
     try {
         await redisClient.set(`${BLACKLIST_PREFIX}${jti}`, '1', 'EX', ttlSeconds)
     } catch (error) {
-        logger.warn({error}, 'No se pudo generar el token a la blacklist en Redis')
+        throw sessionStoreUnavailable(error);
     }
 }
 
@@ -33,7 +39,6 @@ export async function isTokenBlacklisted(jti:string): Promise<boolean> {
         const result = await redisClient.exists(`${BLACKLIST_PREFIX}${jti}`)
         return result === 1
     } catch (error) {
-        logger.warn({error}, 'No se pudo verificar la blacklist en Redis')
-        return false
+        throw sessionStoreUnavailable(error);
     }
 }

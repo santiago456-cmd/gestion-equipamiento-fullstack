@@ -1,4 +1,3 @@
-// src/test/handlers.ts
 import { http, HttpResponse } from "msw";
 import type {
   Solicitud,
@@ -61,38 +60,39 @@ export const mockResumen: ResumenDashboard = {
 };
 
 export const handlers = [
-  // --- Solicitudes: listado y detalle ---
-  http.get(`${baseURL}/solicitudes`, () => {
-    return HttpResponse.json({
+  http.get(`${baseURL}/solicitudes`, () =>
+    HttpResponse.json({
       data: mockSolicitudes,
       totalItems: mockSolicitudes.length,
       page: 1,
       limit: 5,
-    });
-  }),
+    }),
+  ),
 
-  http.get(`${baseURL}/solicitudes/dashboard/resumen`, () => {
-    return HttpResponse.json({ data: mockResumen });
-  }),
+  http.get(`${baseURL}/solicitudes/dashboard/resumen`, () =>
+    HttpResponse.json({ data: mockResumen }),
+  ),
 
-  http.get(`${baseURL}/solicitudes/:id/historial`, () => {
-    return HttpResponse.json({ data: mockHistorial });
-  }),
+  http.get(`${baseURL}/solicitudes/:id/historial`, () =>
+    HttpResponse.json({ data: mockHistorial }),
+  ),
 
   http.get(`${baseURL}/solicitudes/:id`, ({ params }) => {
-    const solicitud = mockSolicitudes.find((s) => String(s.id) === params.id);
+    const solicitud = mockSolicitudes.find((item) => String(item.id) === params.id);
+
     if (!solicitud) {
       return HttpResponse.json(
         { ok: false, error: "No encontrada" },
         { status: 404 },
       );
     }
+
     return HttpResponse.json({ data: solicitud });
   }),
 
-  // --- Solicitudes: creación y edición ---
   http.post(`${baseURL}/solicitudes`, async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>;
+
     return HttpResponse.json({
       data: { id: 99, estado: "pendiente", ...body },
     });
@@ -100,33 +100,52 @@ export const handlers = [
 
   http.put(`${baseURL}/solicitudes/:id`, async ({ params, request }) => {
     const body = (await request.json()) as Record<string, unknown>;
+
     return HttpResponse.json({
       data: { id: Number(params.id), estado: "pendiente", ...body },
     });
   }),
 
-  // --- Solicitudes: transiciones de estado ---
   http.patch(`${baseURL}/solicitudes/:id/aprobar`, ({ params }) =>
-    HttpResponse.json({ data: { id: Number(params.id), estado: "aprobada" } }),
+    HttpResponse.json({
+      data: { id: Number(params.id), estado: "aprobada" },
+    }),
   ),
+
+  http.patch(`${baseURL}/solicitudes/:id/retirar`, ({ params }) =>
+    HttpResponse.json({
+      data: { id: Number(params.id), estado: "en_prestamo" },
+    }),
+  ),
+
   http.patch(`${baseURL}/solicitudes/:id/rechazar`, ({ params }) =>
-    HttpResponse.json({ data: { id: Number(params.id), estado: "rechazada" } }),
+    HttpResponse.json({
+      data: { id: Number(params.id), estado: "rechazada" },
+    }),
   ),
+
   http.patch(`${baseURL}/solicitudes/:id/cancelar`, ({ params }) =>
-    HttpResponse.json({ data: { id: Number(params.id), estado: "cancelada" } }),
+    HttpResponse.json({
+      data: { id: Number(params.id), estado: "cancelada" },
+    }),
   ),
+
   http.patch(`${baseURL}/solicitudes/:id/devolver`, ({ params }) =>
-    HttpResponse.json({ data: { id: Number(params.id), estado: "devuelta" } }),
+    HttpResponse.json({
+      data: { id: Number(params.id), estado: "devuelta" },
+    }),
   ),
 
-  // --- Equipos ---
-  http.get(`${baseURL}/equipos`, () => {
-    return HttpResponse.json({ data: mockEquipos });
-  }),
+  http.get(`${baseURL}/equipos`, () =>
+    HttpResponse.json({ data: mockEquipos }),
+  ),
 
-  // --- Auth ---
   http.post(`${baseURL}/auth/login`, async ({ request }) => {
-    const body = (await request.json()) as { email: string; password: string };
+    const body = (await request.json()) as {
+      email: string;
+      password: string;
+    };
+
     if (body.email === "carla@dds.com" && body.password === "usuario123") {
       return HttpResponse.json({
         ok: true,
@@ -139,6 +158,7 @@ export const handlers = [
         },
       });
     }
+
     return HttpResponse.json(
       { ok: false, error: "Credenciales inválidas" },
       { status: 401 },
@@ -152,46 +172,50 @@ export const handlers = [
         mensaje: "Cuenta confirmada exitosamente. Ya podes iniciar sesion.",
       });
     }
+
     return HttpResponse.json(
       { ok: false, error: "El enlace de confirmacion es invalido o expiro." },
       { status: 400 },
     );
   }),
 
-  http.post(`${baseURL}/auth/recuperar-contrasena`, () => {
-    return HttpResponse.json({
+  http.post(`${baseURL}/auth/recuperar-contrasena`, () =>
+    HttpResponse.json({
       ok: true,
       message:
         "Si el correo electrónico está registrado, vas a recibir un enlace para restablecer tu contraseña.",
-    });
-  }),
+    }),
+  ),
 
   http.post(`${baseURL}/auth/restablecer-contrasena`, async ({ request }) => {
     const body = (await request.json()) as {
       token: string;
       nuevaContrasena: string;
     };
+
     if (body.token === "token-valido") {
       return HttpResponse.json({
         ok: true,
         message: "Contraseña actualizada exitosamente.",
       });
     }
+
     return HttpResponse.json(
       { ok: false, error: "El enlace de recuperacion es invalido o expiro." },
       { status: 400 },
     );
   }),
 
-  http.post(`${baseURL}/auth/logout`, () => {
-    return HttpResponse.json({
+  http.post(`${baseURL}/auth/logout`, () =>
+    HttpResponse.json({
       ok: true,
       message: "Sesion cerrada exitosamente.",
-    });
-  }),
+    }),
+  ),
 
   http.post(`${baseURL}/auth/register`, async ({ request }) => {
     const body = (await request.json()) as { email: string };
+
     return HttpResponse.json({
       ok: true,
       message: "Usuario registrado exitosamente.",
@@ -201,9 +225,11 @@ export const handlers = [
 
   http.get(`${baseURL}/auth/me`, () => {
     const stored = localStorage.getItem("usuario");
+
     if (!stored) {
       return HttpResponse.json({ ok: false }, { status: 401 });
     }
+
     return HttpResponse.json({ ok: true, usuario: JSON.parse(stored) });
   }),
 
@@ -213,6 +239,7 @@ export const handlers = [
     const usuarioActual = stored
       ? JSON.parse(stored)
       : { id: 2, email: "carla@dds.com", rol: "usuario" };
+
     return HttpResponse.json({
       ok: true,
       message: "Perfil actualizado exitosamente.",
@@ -220,13 +247,13 @@ export const handlers = [
     });
   }),
 
-  http.post(`${baseURL}/usuarios/me/email`, () => {
-    return HttpResponse.json({
+  http.post(`${baseURL}/usuarios/me/email`, () =>
+    HttpResponse.json({
       ok: true,
       message:
         "Revisá tu nuevo correo electrónico para confirmar el cambio. El enlace es válido por 2 horas.",
-    });
-  }),
+    }),
+  ),
 
   http.get(
     `${baseURL}/usuarios/confirmar-cambio-email/:token`,
@@ -237,6 +264,7 @@ export const handlers = [
           mensaje: "Correo electrónico actualizado exitosamente.",
         });
       }
+
       return HttpResponse.json(
         { ok: false, error: "El enlace es invalido o expiro." },
         { status: 400 },
@@ -249,22 +277,24 @@ export const handlers = [
       passwordActual: string;
       passwordNueva: string;
     };
+
     if (body.passwordActual !== "usuario123") {
       return HttpResponse.json(
         { ok: false, error: "La contraseña actual es incorrecta." },
         { status: 401 },
       );
     }
+
     return HttpResponse.json({
       ok: true,
       message: "Contraseña actualizada exitosamente.",
     });
   }),
 
-  http.post(`${baseURL}/auth/logout`, () => {
-    return HttpResponse.json({
+  http.post(`${baseURL}/auth/logout`, () =>
+    HttpResponse.json({
       ok: true,
       message: "Sesion cerrada exitosamente.",
-    });
-  }),
+    }),
+  ),
 ];

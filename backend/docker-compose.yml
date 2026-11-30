@@ -37,8 +37,8 @@ services:
       POSTGRES_DB: ${TEST_DB_NAME:-test_db}
     ports:
       - "${TEST_DB_PORT:-5434}:5432"
-    # sin volumen a proposito: cada `docker compose down` la deja completamente
-    # limpia, y de todas formas los tests hacen sync({ force: true }) siempre.
+    # No usa volumen persistente: al recrear el contenedor, PostgreSQL inicia vacío.
+    # tests/setup.ts baja las migraciones y vuelve a aplicarlas con Umzug.
     deploy:
       resources:
         limits:

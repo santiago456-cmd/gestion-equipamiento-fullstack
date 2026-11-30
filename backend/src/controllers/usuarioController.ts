@@ -49,13 +49,9 @@ class UsuarioController {
     try {
       const { passwordActual, passwordNueva } = req.validated!.body as CambiarContrasenaInput;
       await usuarioService.cambiarcontrasena(req.user!.id, passwordActual, passwordNueva);
-
-      // invalida la sesion actual - fuerza a loguearse de nuevo con la nueva contraseña
-      if (req.user!.jti && req.user!.exp){
-        await blacklistToken(req.user!.jti, req.user!.exp)
-      }
+      
       res.clearCookie(AUTH_COOKIE_NAME, buildAuthCookieOptions(0))
-      res.status(200).json({ ok: true, message: 'Contraseña actualizada exitosamente.' });
+      res.status(200).json({ ok: true, message: 'Contraseña actualizada. Inicia sesión nuevamente.' });
     } catch (error) {
       next(error);
     }

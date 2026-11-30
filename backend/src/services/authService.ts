@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
 import { UsuarioRepository } from "../repositories/UsuarioRepository.js";
-import type { RolUsuario } from '../models/Usuario.js';
+import { RolUsuario, Usuario } from '../models/Usuario.js';
 import { ValidationError } from '../errors/ValidationError.js';
 import { UnauthorizedError } from '../errors/UnauthorizedError.js';
 import { enqueueWelcomeEmail, enqueueConfirmationEmail, enqueuePasswordResetEmail } from '../queues/notificationsQueue.js';
@@ -10,6 +10,7 @@ import { ForbiddenError } from '../errors/ForbiddenError.js';
 import { NotFoundError } from '../errors/NotFoundError.js';
 import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
+import { sequelize } from '../config/dataBase.js';
 
 // 1. CREAMOS LA INSTANCIA (Soluciona el error "usuarioRepository is not defined")
 const usuarioRepository = new UsuarioRepository();
@@ -30,12 +31,45 @@ interface JwtPayloadData{
   id: number;
   nombre: string;
   rol: RolUsuario;
-  jti: string
+  jti: string,
+  sessionVersion: number;
 }
 
-interface EmailTokenPayload {
+interface EmailConfirmationTokenPayload {
   id: number;
-  type: 'email-confirmation' | 'password-reset'
+  type: "email-confirmation";
+}
+
+interface PasswordResetTokenPayload {
+  id: number;
+  type: "password-reset";
+  sessionVersion?: number;
+}
+
+
+
+type EmailTokenPayload =
+  | EmailConfirmationTokenPayload
+  | PasswordResetTokenPayload
+
+
+function aUsuarioSeguro(usuario: Usuario) {
+  const datos = usuario.get({ plain: true });
+
+  return {
+    id: datos.id,
+    nombre: datos.nombre,
+    email: datos.email,
+    rol: datos.rol,
+    activo: datos.activo,
+    emailVerificado: datos.emailVerificado,
+  };
+}
+
+function enlaceRecuperacionInvalido(): ValidationError {
+  return new ValidationError(
+    "El enlace de recuperación es inválido o expiró.",
+  );
 }
 
 class AuthService {
@@ -61,7 +95,7 @@ class AuthService {
     });
 
     const confirmationToken = jwt.sign(
-      { id: nuevoUsuario.id, type: 'email-confirmation' } satisfies EmailTokenPayload,
+      { id: nuevoUsuario.id, type: 'email-confirmation' } satisfies EmailConfirmationTokenPayload,
       env.jwtEmailSecret,
       { expiresIn: CONFIRMATION_TOKEN_EXPIRY},
     )
@@ -76,9 +110,8 @@ class AuthService {
       logger.error({ err: error}, 'No se pudo encolar el mail de confirmacion de cuenta')
     }
 
-    // 4. Retornar objeto seguro sin exponer el Hash
-    const { passwordHash, ...usuarioSeguro } = nuevoUsuario.get({ plain: true });
-    return usuarioSeguro;
+    
+    return aUsuarioSeguro(nuevoUsuario);
   }
 
   async login(email: string, password: string) {
@@ -103,16 +136,15 @@ class AuthService {
       id: usuario.id,
       nombre: usuario.nombre,
       rol: usuario.rol, 
-      jti: randomUUID()
+      jti: randomUUID(),
+      sessionVersion: usuario.sessionVersion,
     };
 
     // 4. Firmar Token digital con expiración (ej: 2 horas)
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '2h' });
 
-    // 5. Retornar datos de sesión limpios
-    const { passwordHash, ...usuarioSeguro } = usuario.get({ plain: true });
     return {
-      usuario: usuarioSeguro,
+      usuario: aUsuarioSeguro(usuario),
       token
     };
   }
@@ -157,7 +189,7 @@ class AuthService {
     }
 
     const resetToken = jwt.sign(
-      { id: usuario.id, type: 'password-reset' } satisfies EmailTokenPayload,
+      { id: usuario.id, type: 'password-reset', sessionVersion: usuario.sessionVersion } satisfies PasswordResetTokenPayload,
       env.jwtEmailSecret,
       { expiresIn: RESET_TOKEN_EXPIRY}
     )
@@ -174,25 +206,56 @@ class AuthService {
   }
 
   async restablecerContrasena(token: string, nuevaContrasena: string): Promise<void>{
-    let payload: EmailTokenPayload;
+    let payload: PasswordResetTokenPayload;
     try {
-      payload = jwt.verify(token, env.jwtEmailSecret) as EmailTokenPayload
+      payload = jwt.verify(token, env.jwtEmailSecret) as PasswordResetTokenPayload
     } catch (error) {
-      throw new ValidationError('El enlace de recuperacion es invalido o expiro.')
+      throw enlaceRecuperacionInvalido()
     }
 
-    if (payload.type !== 'password-reset'){
-      throw new ValidationError('El enlace de recuperacion es invalido.')
+    if (payload.type !== 'password-reset' || !Number.isSafeInteger(payload.id) || payload.id <= 0){
+      throw enlaceRecuperacionInvalido()
+    }
+
+    // Los tokens anteriores a este cambio no llevaban sessionVersion.
+    // Se consideran versión 0 para permitir su uso una sola vez.
+    const versionDelToken = payload.sessionVersion ?? 0;
+
+    if (
+      !Number.isSafeInteger(versionDelToken) ||
+      versionDelToken < 0
+    ) {
+      throw enlaceRecuperacionInvalido();
     }
 
     const usuario = await usuarioRepository.findById(payload.id)
-    if (!usuario){
-      throw new ValidationError('El enlace de recuperacion es invalido o expiro.')
+    if (!usuario || usuario.sessionVersion !== versionDelToken){
+      throw enlaceRecuperacionInvalido()
     }
 
     const salt = await bcrypt.genSalt(10)
     const hash = await bcrypt.hash(nuevaContrasena, salt)
-    await usuarioRepository.updateInstance(usuario, {passwordHash: hash})
+
+    await sequelize.transaction(async (transaction) => {
+      const usuarioBloqueado = await Usuario.findByPk(payload.id, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+
+      // Revalidamos dentro del bloqueo para impedir dos usos simultáneos
+      // del mismo enlace.
+      if (!usuarioBloqueado || usuarioBloqueado.sessionVersion !== versionDelToken) {
+        throw enlaceRecuperacionInvalido()
+      }
+
+      await usuarioBloqueado.update(
+        {
+          passwordHash: hash,
+          sessionVersion: usuarioBloqueado.sessionVersion + 1,
+        },
+        { transaction },
+      );
+    });
   }
 
   async obtenerUsuarioActual(id: number){
@@ -201,8 +264,7 @@ class AuthService {
       throw new NotFoundError('El usuario ya no existe')
     }
 
-    const {passwordHash, ...usuarioSeguro} = usuario.get({plain: true})
-    return usuarioSeguro
+    return aUsuarioSeguro(usuario)
   }
 }
 

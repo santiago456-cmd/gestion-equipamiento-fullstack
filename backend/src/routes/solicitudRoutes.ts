@@ -23,6 +23,7 @@ router.patch("/:id/cancelar", validate({ params: idParamSchema }), solicitudCont
 router.patch("/:id/aprobar", checkRole(["admin", "encargado"]), validate({ params: idParamSchema }), solicitudController.aprobarSolicitud);
 router.patch("/:id/rechazar", checkRole(["admin"]), validate({ params: idParamSchema }), solicitudController.rechazarSolicitud);
 router.patch("/:id/devolver", validate({ params: idParamSchema }), solicitudController.procesarDevolucion);
+router.patch("/:id/retirar", checkRole(["admin", "encargado"]), validate({ params: idParamSchema }), solicitudController.iniciarPrestamo);
 router.get("/:id/historial", validate({ params: idParamSchema }), solicitudController.obtenerHistorial);
 
 export const solicitudRoutes = router;

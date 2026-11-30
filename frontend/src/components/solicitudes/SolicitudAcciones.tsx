@@ -1,44 +1,29 @@
-// components/solicitudes/SolicitudAcciones.tsx
-import { useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { useNavigate } from 'react-router-dom';
-import type { z } from 'zod';
-import Button from '../ui/Button';
-import FormField from '../ui/FormField';
-import { rechazoSchema } from '../../schemas/solicitudSchemas';
-import type { Solicitud } from '../../types/solicitud';
-import styles from './SolicitudAcciones.module.css';
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useNavigate } from "react-router-dom";
+import type { z } from "zod";
+import Button from "../ui/Button";
+import FormField from "../ui/FormField";
+import { rechazoSchema } from "../../schemas/solicitudSchemas";
+import type { Solicitud } from "../../types/solicitud";
+import styles from "./SolicitudAcciones.module.css";
 
 type RechazoFormValues = z.infer<typeof rechazoSchema>;
 
 interface SolicitudAccionesProps {
-  /** id de la solicitud (para navegación a edición) */
   id: string | number;
   solicitud: Solicitud;
   isAdmin: boolean;
   isEncargado: boolean;
   isOwner: boolean;
-  /** POST/PATCH aprobar */
   onAprobar: () => void | Promise<void>;
-  /** PATCH rechazar */
+  onRetirar: () => void | Promise<void>;
   onRechazar: () => void | Promise<void>;
-  /** PATCH cancelar */
   onCancelar: () => void | Promise<void>;
-  /** PATCH devolver */
   onDevolver: () => void | Promise<void>;
 }
 
-/**
- * SolicitudAcciones — barra de acciones visibles según el rol del usuario
- * y el estado actual de la solicitud, más el modal de confirmación de rechazo.
- *
- * Reglas (alineadas a las reglas de negocio/autorización del backend):
- *   - Editar / Cancelar: dueño de la solicitud, mientras esté en estado habilitado.
- *   - Aprobar: admin O encargado, y solo si está 'pendiente'.
- *   - Rechazar: solo admin, y solo si está 'pendiente'.
- *   - Registrar devolución: admin o dueño, si está 'aprobada'.
- */
 export default function SolicitudAcciones({
   id,
   solicitud,
@@ -46,6 +31,7 @@ export default function SolicitudAcciones({
   isEncargado,
   isOwner,
   onAprobar,
+  onRetirar,
   onRechazar,
   onCancelar,
   onDevolver,
@@ -60,17 +46,22 @@ export default function SolicitudAcciones({
     formState: { errors, isSubmitting },
   } = useForm<RechazoFormValues>({
     resolver: zodResolver(rechazoSchema),
-    defaultValues: { rejectMotivo: '' },
+    defaultValues: { rejectMotivo: "" },
   });
 
-  const canEdit = isOwner && solicitud.estado === 'pendiente';
-  const canCancel = isOwner && ['pendiente', 'aprobada'].includes(solicitud.estado);
-  // Aprobar: admin o encargado. Rechazar: solo admin.
-  const canApprove = (isAdmin || isEncargado) && solicitud.estado === 'pendiente';
-  const canReject = isAdmin && solicitud.estado === 'pendiente';
-  const canDevolver = solicitud.estado === 'aprobada' && (isAdmin || isOwner);
+  const canEdit = isOwner && solicitud.estado === "pendiente";
+  const canCancel =
+    isOwner && ["pendiente", "aprobada"].includes(solicitud.estado);
+  const canApprove =
+    (isAdmin || isEncargado) && solicitud.estado === "pendiente";
+  const canStartLoan =
+    (isAdmin || isEncargado) && solicitud.estado === "aprobada";
+  const canReject = isAdmin && solicitud.estado === "pendiente";
+  const canReturn =
+    solicitud.estado === "en_prestamo" && (isAdmin || isOwner);
 
-  const showActionBar = canEdit || canCancel || canApprove || canReject || canDevolver;
+  const showActionBar =
+    canEdit || canCancel || canApprove || canStartLoan || canReject || canReturn;
 
   const submitReject = handleSubmit(async () => {
     await onRechazar();
@@ -81,50 +72,71 @@ export default function SolicitudAcciones({
   if (!showActionBar) return null;
 
   const nota = isAdmin
-    ? 'Revisando solicitud como administrador.'
+    ? "Revisando solicitud como administrador."
     : isEncargado
-      ? 'Revisando solicitud como encargado.'
-      : 'Acciones disponibles para tu solicitud.';
+      ? "Revisando solicitud como encargado."
+      : "Acciones disponibles para tu solicitud.";
 
   return (
     <>
-      {/* Sticky action bar */}
       <div className={styles.actionBar}>
         <p className={styles.actionBarNote}>{nota}</p>
+
         <div className={styles.actionBarButtons}>
           {canEdit && (
-            <Button variant="secondary" icon="edit" onClick={() => navigate(`/solicitudes/${id}/editar`)}>
+            <Button
+              variant="secondary"
+              icon="edit"
+              onClick={() => navigate(`/solicitudes/${id}/editar`)}
+            >
               Editar
             </Button>
           )}
+
           {canCancel && (
             <Button variant="danger" icon="block" onClick={onCancelar}>
               Cancelar Solicitud
             </Button>
           )}
-          {canDevolver && (
+
+          {canReturn && (
             <Button variant="neutral" icon="replay" onClick={onDevolver}>
               Registrar Devolución
             </Button>
           )}
+
           {canReject && (
-            <Button variant="danger" icon="close" onClick={() => setShowRejectModal(true)}>
+            <Button
+              variant="danger"
+              icon="close"
+              onClick={() => setShowRejectModal(true)}
+            >
               Rechazar
             </Button>
           )}
+
           {canApprove && (
             <Button variant="primary" icon="check" onClick={onAprobar}>
               Aprobar
             </Button>
           )}
+
+          {canStartLoan && (
+            <Button variant="primary" icon="inventory" onClick={onRetirar}>
+              Registrar Entrega
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* Reject modal */}
       {showRejectModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowRejectModal(false)}>
-          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setShowRejectModal(false)}
+        >
+          <div className={styles.modal} onClick={(event) => event.stopPropagation()}>
             <h2 className={styles.modalTitle}>Rechazar Solicitud</h2>
+
             <FormField
               label="Motivo del rechazo"
               type="textarea"
@@ -132,14 +144,23 @@ export default function SolicitudAcciones({
               placeholder="Describe el motivo del rechazo..."
               error={errors.rejectMotivo?.message}
               required
-              {...register('rejectMotivo')}
+              {...register("rejectMotivo")}
             />
+
             <div className={styles.modalActions}>
-              <Button variant="secondary" onClick={() => setShowRejectModal(false)}>
+              <Button
+                variant="secondary"
+                onClick={() => setShowRejectModal(false)}
+              >
                 Cancelar
               </Button>
-              <Button variant="danger" onClick={submitReject} disabled={isSubmitting}>
-                {isSubmitting ? 'Procesando...' : 'Confirmar Rechazo'}
+
+              <Button
+                variant="danger"
+                onClick={submitReject}
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? "Procesando..." : "Confirmar Rechazo"}
               </Button>
             </div>
           </div>

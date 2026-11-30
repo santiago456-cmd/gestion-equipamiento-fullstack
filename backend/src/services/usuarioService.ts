@@ -9,18 +9,35 @@ import { enqueueEmailChangeConfirmation } from "../queues/notificationsQueue.js"
 import { logger } from "../config/logger.js";
 import { env } from "../config/env.js";
 import type { Attributes } from "sequelize";
-import type { Usuario } from "../models/Usuario.js";
+import { Usuario } from "../models/Usuario.js";
+import { sequelize } from "../config/dataBase.js";
 
 const usuarioRepository = new UsuarioRepository()
 
 const EMAIL_CHANGE_TOKEN_EXPIRY = '2h'
 
-type UsuarioSeguro = Omit<Attributes<Usuario>, "passwordHash">
+type UsuarioSeguro = Pick<
+  Attributes<Usuario>,
+  "id" | "nombre" | "email" | "rol" | "activo" | "emailVerificado"
+>;
 
 interface EmailChangeTokenPayload {
   id: number;
   type: 'email-change';
   nuevoEmail: string
+}
+
+function aUsuarioSeguro(usuario: Usuario): UsuarioSeguro {
+  const datos = usuario.get({ plain: true });
+
+  return {
+    id: datos.id,
+    nombre: datos.nombre,
+    email: datos.email,
+    rol: datos.rol,
+    activo: datos.activo,
+    emailVerificado: datos.emailVerificado,
+  };
 }
 
 class UsuarioService {
@@ -32,9 +49,7 @@ class UsuarioService {
       throw new NotFoundError('El usuario solicitado no existe en el sistema.');
     }
 
-    
-    const { passwordHash, ...usuarioSeguro } = usuario.get({ plain: true });
-    return usuarioSeguro;
+    return aUsuarioSeguro(usuario);
   }
 
   async obtenerTodos(): Promise<UsuarioSeguro[]> {
@@ -42,10 +57,7 @@ class UsuarioService {
       order: [['nombre', 'ASC']] 
     });
 
-    return usuarios.map((u) => {
-      const { passwordHash, ...usuarioSeguro } = u.get({ plain: true });
-      return usuarioSeguro;
-    });
+    return usuarios.map(aUsuarioSeguro);
   }
 
   async cambiarEstadoActivo(id: number, nuevoEstado: boolean): Promise<UsuarioSeguro> {
@@ -57,8 +69,7 @@ class UsuarioService {
     
     await usuarioRepository.updateInstance(usuario, { activo: nuevoEstado });
 
-    const { passwordHash, ...usuarioSeguro } = usuario.get({ plain: true });
-    return usuarioSeguro;
+    return aUsuarioSeguro(usuario);
   }
 
   // edicion de perfil (requiere sesion activa)
@@ -70,8 +81,8 @@ class UsuarioService {
 
     await usuarioRepository.updateInstance(usuario, {nombre})
 
-    const {passwordHash, ...usuarioSeguro} = usuario.get({plain: true})
-    return usuarioSeguro
+
+    return aUsuarioSeguro(usuario)
   }
 
   async solicitarCambioEmail(id: number, nuevoEmail: string): Promise<void>{
@@ -131,19 +142,42 @@ class UsuarioService {
   }
 
   async cambiarcontrasena(id: number, passwordActual: string, passwordNueva: string): Promise<void>{
-    const usuario = await usuarioRepository.findById(id)
-    if (!usuario){
+    const usuarioLeido = await usuarioRepository.findById(id)
+    if (!usuarioLeido){
       throw new NotFoundError('Usuario no encontrado.')
     }
 
-    const esValida = await bcrypt.compare(passwordActual, usuario.passwordHash)
+    const esValida = await bcrypt.compare(passwordActual, usuarioLeido.passwordHash)
     if (!esValida){
       throw new UnauthorizedError('La contraseña actual es incorrecta.')
     }
 
     const salt = await bcrypt.genSalt(10)
     const hash = await bcrypt.hash(passwordNueva, salt)
-    await usuarioRepository.updateInstance(usuario, {passwordHash: hash})
+    await sequelize.transaction(async (transaction) => {
+      const usuarioBloqueado = await Usuario.findByPk(id, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+
+      if (!usuarioBloqueado) {
+        throw new NotFoundError("Usuario no encontrado.");
+      }
+
+      if (usuarioBloqueado.passwordHash !== usuarioLeido.passwordHash) {
+        throw new ConflictError(
+          "La contraseña cambió durante la operación. Volvé a intentarlo.",
+        );
+      }
+
+    await usuarioBloqueado.update(
+        {
+          passwordHash: hash,
+          sessionVersion: usuarioBloqueado.sessionVersion + 1,
+        },
+        { transaction },
+      );
+    })
   }
 }
 

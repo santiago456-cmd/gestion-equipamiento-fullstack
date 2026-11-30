@@ -1,10 +1,16 @@
-import { Op, WhereOptions, Attributes, Order } from "sequelize";
-import { Solicitud, type Estado } from "../models/Solicitud.js";
+import {
+  Attributes,
+  Op,
+  Order,
+  Transaction,
+  WhereOptions,
+} from "sequelize";
 import { Equipo } from "../models/Equipo.js";
+import { Solicitud, type Estado } from "../models/Solicitud.js";
 import { Usuario } from "../models/Usuario.js";
 import { BaseRepository } from "./BaseRepository.js";
 
-export interface FindAndCountAllPaginatedParams{
+export interface FindAndCountAllPaginatedParams {
   estado?: Estado;
   equipoId?: number;
   categoria?: string;
@@ -20,7 +26,7 @@ export class SolicitudRepository extends BaseRepository<Solicitud> {
   constructor() {
     super(Solicitud);
   }
-  // Para GET /api/solicitudes con filtros combinables, paginación y ordenamiento del lado del servidor
+
   async findAndCountAllPaginated({
     estado,
     equipoId,
@@ -31,16 +37,17 @@ export class SolicitudRepository extends BaseRepository<Solicitud> {
     limit = 5,
     sortBy = "id",
     order = "DESC",
-  }: FindAndCountAllPaginatedParams): Promise<{ count: number; rows: Solicitud[]}> {
+  }: FindAndCountAllPaginatedParams): Promise<{
+    count: number;
+    rows: Solicitud[];
+  }> {
     const offset = (page - 1) * limit;
     const whereClause: WhereOptions<Attributes<Solicitud>> = {};
     const equipoWhereClause: WhereOptions<Attributes<Equipo>> = {};
 
-    // Filtros directos de la solicitud
     if (estado) whereClause.estado = estado;
     if (equipoId) whereClause.equipoId = equipoId;
 
-    // Filtro por rango de fechas de retiro (desde / hasta)
     if (desde && hasta) {
       whereClause.fechaRetiro = { [Op.between]: [desde, hasta] };
     } else if (desde) {
@@ -49,12 +56,8 @@ export class SolicitudRepository extends BaseRepository<Solicitud> {
       whereClause.fechaRetiro = { [Op.lte]: hasta };
     }
 
-    // Filtro relacional cruzado por categoría del Equipo vinculado
-    if (categoria) {
-      equipoWhereClause.categoria = categoria;
-    }
+    if (categoria) equipoWhereClause.categoria = categoria;
 
-    // Usamos findAndCountAll para resolver la paginación mandando los metadatos al frontend
     return this.model.findAndCountAll({
       where: whereClause,
       limit,
@@ -65,7 +68,7 @@ export class SolicitudRepository extends BaseRepository<Solicitud> {
           model: Equipo,
           as: "equipo",
           where: equipoWhereClause,
-          attributes: ["codigoInventario", "nombre", "categoria", "estado"], // Trae solo lo necesario
+          attributes: ["codigoInventario", "nombre", "categoria", "estado"],
         },
         {
           model: Usuario,
@@ -76,7 +79,6 @@ export class SolicitudRepository extends BaseRepository<Solicitud> {
     });
   }
 
-  // Para GET /api/solicitudes/:id (Detalle expandido con datos de auditoría)
   async findDetailById(id: number): Promise<Solicitud | null> {
     return this.model.findByPk(id, {
       include: [
@@ -95,27 +97,28 @@ export class SolicitudRepository extends BaseRepository<Solicitud> {
     });
   }
 
-  // Regla Central del Dominio: Verifica si el equipo tiene un préstamo aprobado superpuesto en esas fechas
-  async findAprobadasEnRango(
+  async findReservasEnRango(
     equipoId: number,
     fechaRetiro: string,
     fechaDevolucion: string,
     solicitudIdIgnorar: number | null = null,
+    transaction?: Transaction,
   ): Promise<Solicitud | null> {
     const whereClause: WhereOptions<Attributes<Solicitud>> = {
       equipoId,
-      estado: "aprobada", // El enunciado dice: "Solo las solicitudes aprobadas bloquean disponibilidad"
+      estado: { [Op.in]: ["aprobada", "en_prestamo"] },
       [Op.and]: [
         { fechaRetiro: { [Op.lte]: fechaDevolucion } },
         { fechaDevolucion: { [Op.gte]: fechaRetiro } },
       ],
-      // si estamos editando (metodo PUT) ignoramos la propia solicitud para que no colisione con sigo misma
-      ...(solicitudIdIgnorar ? {id: {[Op.ne]: solicitudIdIgnorar}} : {})
+      ...(solicitudIdIgnorar
+        ? { id: { [Op.ne]: solicitudIdIgnorar } }
+        : {}),
     };
-    return this.model.findOne({where: whereClause})
+
+    return this.model.findOne({ where: whereClause, transaction });
   }
 
-  // Consultas agregadas específicas para alimentar GET /api/solicitudes/resumen
   async countPendientes(): Promise<number> {
     return this.model.count({ where: { estado: "pendiente" } });
   }
@@ -125,35 +128,50 @@ export class SolicitudRepository extends BaseRepository<Solicitud> {
   }
 
   async findVencidas(): Promise<Solicitud[]> {
-    const hoy = new Date().toISOString().split("T")[0]; // Formato AAAA-MM-DD (2026-06-10)
+    const hoy = new Date().toISOString().slice(0, 10);
+
     return this.model.findAll({
       where: {
-        estado: "aprobada",
-        fechaDevolucion: { [Op.lt]: hoy }, // fechaDevolucion menor a la fecha actual
+        estado: "en_prestamo",
+        fechaDevolucion: { [Op.lt]: hoy },
       },
       include: [{ model: Equipo, as: "equipo" }],
     });
   }
 
-  async findRecientes(limite: number = 5): Promise<Solicitud[]> {
+  async findRecientes(limite = 5): Promise<Solicitud[]> {
     return this.model.findAll({
       order: [["id", "DESC"]],
       limit: limite,
       include: [
         { model: Equipo, as: "equipo", attributes: ["nombre", "categoria"] },
-        { model: Usuario, as: "solicitante", attributes: ["id", "nombre", "email"] },
+        {
+          model: Usuario,
+          as: "solicitante",
+          attributes: ["id", "nombre", "email"],
+        },
       ],
     });
   }
 
-  async findByUsuarioIdEnRango(usuarioId: number, desde: string, hasta: string): Promise<Solicitud[]> {
-  return this.model.findAll({
-    where: {
-      usuarioId,
-      fechaRetiro: { [Op.between]: [desde, hasta] },
-    },
-    include: [{ model: Equipo, as: 'equipo', attributes: ['nombre', 'categoria'] }],
-    order: [['fechaRetiro', 'ASC']],
-  });
-}
+  async findByUsuarioIdEnRango(
+    usuarioId: number,
+    desde: string,
+    hasta: string,
+  ): Promise<Solicitud[]> {
+    return this.model.findAll({
+      where: {
+        usuarioId,
+        fechaRetiro: { [Op.between]: [desde, hasta] },
+      },
+      include: [
+        {
+          model: Equipo,
+          as: "equipo",
+          attributes: ["nombre", "categoria"],
+        },
+      ],
+      order: [["fechaRetiro", "ASC"]],
+    });
+  }
 }
